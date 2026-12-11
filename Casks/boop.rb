@@ -7,8 +7,6 @@ cask "boop" do
   desc "Scriptable scratchpad for developers (rsniezynski fork)"
   homepage "https://github.com/rsniezynski/Boop"
 
-  depends_on macos: ">= :mojave"
-
   app "Boop.app"
 
   # The build is ad-hoc signed (no Developer ID), so Gatekeeper would refuse to open it.
