@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Build Boop from ~/dev/Boop, publish it as a GitHub release on
+# rsniezynski/Boop, and point Casks/boop.rb at it.
+set -euo pipefail
+
+boop_dir="${BOOP_DIR:-$HOME/dev/Boop}"
+tap_dir="$(cd "$(dirname "$0")/.." && pwd)"
+cask="$tap_dir/Casks/boop.rb"
+repo="rsniezynski/Boop"
+
+git -C "$boop_dir" fetch -q origin
+if [[ -n "$(git -C "$boop_dir" status --porcelain)" ]]; then
+  echo "error: $boop_dir has uncommitted changes" >&2
+  exit 1
+fi
+commit="$(git -C "$boop_dir" rev-parse HEAD)"
+if [[ "$commit" != "$(git -C "$boop_dir" rev-parse origin/main)" ]]; then
+  echo "error: $boop_dir HEAD is not origin/main; push it first" >&2
+  exit 1
+fi
+
+marketing_version="$(xcodebuild -project "$boop_dir/Boop/Boop.xcodeproj" -target Boop -configuration Release -showBuildSettings 2>/dev/null \
+  | awk '$1 == "MARKETING_VERSION" { print $3 }')"
+# The commit count keeps versions increasing, so `brew upgrade` sees each release.
+version="$marketing_version-rs.$(git -C "$boop_dir" rev-list --count HEAD)"
+tag="v$version"
+
+if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+  echo "error: release $tag already exists" >&2
+  exit 1
+fi
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+xcodebuild -project "$boop_dir/Boop/Boop.xcodeproj" -scheme Boop -configuration Release \
+  -derivedDataPath "$work/build" build -quiet
+
+app="$work/build/Build/Products/Release/Boop.app"
+
+# Release enables the hardened runtime; with an ad-hoc signature, library
+# validation then rejects the embedded SavannaKit.framework and the app crashes.
+for framework in "$app"/Contents/Frameworks/*.framework; do
+  codesign --force --sign - "$framework"
+done
+codesign --force --sign - --preserve-metadata=entitlements "$app"
+codesign --verify --deep --strict "$app"
+
+zip="$work/Boop-$version.zip"
+ditto -c -k --keepParent "$app" "$zip"
+sha256="$(shasum -a 256 "$zip" | awk '{ print $1 }')"
+
+gh release create "$tag" "$zip" --repo "$repo" --target "$commit" \
+  --title "Boop $version" \
+  --notes "Ad-hoc signed build of $commit. Install with \`brew install --cask rsniezynski/tap/boop\`."
+
+sed -i '' -E \
+  -e "s/^  version \".*\"/  version \"$version\"/" \
+  -e "s/^  sha256 \".*\"/  sha256 \"$sha256\"/" \
+  "$cask"
+
+git -C "$tap_dir" add "$cask"
+git -C "$tap_dir" commit -q -m "boop $version"
+git -C "$tap_dir" push -q origin HEAD
+
+echo "Released $tag. Run: brew update && brew upgrade --cask rsniezynski/tap/boop"
