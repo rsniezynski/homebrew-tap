@@ -1,6 +1,6 @@
 cask "boop" do
-  version "0"
-  sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+  version "1.4.0-rs.408"
+  sha256 "5785290262f62bf419b408e71c8ae1fb8a4782e2a392c3055b94b176195aa916"
 
   url "https://github.com/rsniezynski/Boop/releases/download/v#{version}/Boop-#{version}.zip"
   name "Boop"
